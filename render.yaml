@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: shop-guide-agent
+    runtime: python
+    plan: free
+    region: singapore
+    # GitHub 仓库根目录是 vibe-coding，项目在下一级目录
+    rootDir: "智能导购agent/shop-guide-agent"
+    buildCommand: pip install -r requirements.txt && python scripts/init_db.py
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.15
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: SILICONFLOW_API_KEY
+        sync: false

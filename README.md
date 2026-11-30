@@ -10,3 +10,7 @@
 - 运行时需在创空间「设置 → 环境变量」中配置：
   - `DEEPSEEK_API_KEY`
   - `SILICONFLOW_API_KEY`
+- 可选（防止公开演示被刷额度，均有默认值）：
+  - `DAILY_GLOBAL_LIMIT`：每天全局最多回答次数，默认 100
+  - `DAILY_PER_IP_LIMIT`：同一访客每天最多提问次数，默认 15
+  - `MAX_MESSAGE_LEN`：单条提问最大字数，默认 300

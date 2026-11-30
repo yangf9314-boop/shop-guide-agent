@@ -1,6 +1,10 @@
 import logging
+import os
 import uuid
+from collections import defaultdict
+from datetime import date
 from pathlib import Path
+from threading import Lock
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -30,6 +34,37 @@ SESSION_STORE = MemoryStore()
 
 app = FastAPI(title="智能导购助手")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+# 公开演示的调用额度上限，防止他人无限制消耗 API 额度
+DAILY_GLOBAL_LIMIT = int(os.getenv("DAILY_GLOBAL_LIMIT", "100"))
+DAILY_PER_IP_LIMIT = int(os.getenv("DAILY_PER_IP_LIMIT", "15"))
+MAX_MESSAGE_LEN = int(os.getenv("MAX_MESSAGE_LEN", "300"))
+
+_quota_lock = Lock()
+_quota_day = date.today()
+_quota_global = 0
+_quota_by_ip: dict[str, int] = defaultdict(int)
+
+
+def consume_quota(client_ip: str) -> str | None:
+    """消耗一次调用额度；超限时返回提示文案，否则返回 None。"""
+    global _quota_day, _quota_global, _quota_by_ip
+    with _quota_lock:
+        today = date.today()
+        if today != _quota_day:
+            _quota_day = today
+            _quota_global = 0
+            _quota_by_ip = defaultdict(int)
+
+        if (
+            _quota_global >= DAILY_GLOBAL_LIMIT
+            or _quota_by_ip[client_ip] >= DAILY_PER_IP_LIMIT
+        ):
+            return "今天的演示额度已经用完了，明天再来试试吧。想看实现细节可以直接查看项目源码。"
+
+        _quota_global += 1
+        _quota_by_ip[client_ip] += 1
+    return None
 
 
 class ChatRequest(BaseModel):
@@ -66,7 +101,23 @@ def home(request: Request):
 
 
 @app.post("/api/chat")
-def chat(body: ChatRequest):
+def chat(body: ChatRequest, request: Request):
+    # 平台会经反向代理转发，优先取 X-Forwarded-For 的第一段作为访客 IP
+    client_ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if not client_ip:
+        client_ip = request.client.host if request.client else "unknown"
+
+    if len(body.message) > MAX_MESSAGE_LEN:
+        return JSONResponse(content={
+            "response": f"问题太长啦，请控制在 {MAX_MESSAGE_LEN} 字以内。",
+            "session_id": body.session_id,
+        })
+
+    # 超过演示额度直接返回提示，不触发任何模型调用
+    quota_message = consume_quota(client_ip)
+    if quota_message:
+        return JSONResponse(content={"response": quota_message, "session_id": body.session_id})
+
     # 1. session_id 兜底：前端没传就生成一个（新用户）
     session_id = body.session_id or str(uuid.uuid4())
     log.info("[%s] User message: %s", session_id[:8], body.message)

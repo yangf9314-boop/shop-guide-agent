@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智能导购助手</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: "PingFang SC", "SF Pro Text", system-ui, -apple-system, sans-serif;
+      background: #f3f4f6;
+      display: flex;
+      justify-content: center;
+      padding: 24px 12px;
+      min-height: 100vh;
+    }
+    .chat-app {
+      width: 100%;
+      max-width: 760px;
+      height: calc(100vh - 48px);
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .chat-header {
+      padding: 18px 24px;
+      border-bottom: 1px solid #ececee;
+    }
+    .chat-header h1 { font-size: 18px; font-weight: 600; color: #171717; }
+    .chat-header p { font-size: 12px; color: #8a8a93; margin-top: 4px; }
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .msg { display: flex; gap: 10px; max-width: 85%; }
+    .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 500; flex-shrink: 0;
+    }
+    .msg.bot .avatar { background: #e5fff2; color: #004d26; }
+    .msg.user .avatar { background: #ececee; color: #52525b; }
+    .bubble {
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.7;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .msg.bot .bubble { background: #f7f7f8; color: #171717; border-top-left-radius: 4px; }
+    .msg.user .bubble { background: #0fdc78; color: #004d26; border-top-right-radius: 4px; }
+    .msg-meta { font-size: 11px; color: #a1a1aa; margin-top: 6px; }
+    .msg.user .msg-meta { text-align: right; }
+    .route-tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: #e5fff2;
+      color: #004d26;
+    }
+    .typing { color: #8a8a93; }
+    .quick-questions {
+      display: flex; gap: 8px; flex-wrap: wrap;
+      padding: 0 24px 12px;
+    }
+    .quick-questions button {
+      border: 1px solid #e4e4e7;
+      background: #ffffff;
+      color: #52525b;
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .quick-questions button:hover { border-color: #0fdc78; color: #004d26; }
+    .chat-input-area {
+      display: flex; gap: 12px;
+      padding: 16px 24px;
+      border-top: 1px solid #ececee;
+    }
+    .chat-input-area input {
+      flex: 1;
+      border: 1px solid #e4e4e7;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 14px;
+      outline: none;
+    }
+    .chat-input-area input:focus { border-color: #0fdc78; }
+    .chat-input-area button {
+      background: #0fdc78;
+      color: #004d26;
+      border: none;
+      border-radius: 10px;
+      padding: 0 24px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .chat-input-area button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="chat-app">
+    <header class="chat-header">
+      <h1>智能导购助手</h1>
+      <p>商品推荐 · 穿搭建议 · 店铺政策咨询</p>
+    </header>
+
+    <main class="chat-messages" id="chatMessages">
+      <div class="msg bot">
+        <div class="avatar">导</div>
+        <div>
+          <div class="bubble">你好，我是店里的智能导购助手。可以帮你找商品、比价格、推荐穿搭，也能解答退换货、配送等店铺政策问题。有什么可以帮你？</div>
+        </div>
+      </div>
+    </main>
+
+    <div class="quick-questions">
+      <button type="button" data-q="推荐几款300元以内的连衣裙">300元以内的连衣裙</button>
+      <button type="button" data-q="这件黑色真丝连衣裙有哪些尺码？库存还有多少？">尺码与库存查询</button>
+      <button type="button" data-q="退货流程是什么？运费谁承担？">退货政策</button>
+      <button type="button" data-q="给我讲个笑话">闲聊一下</button>
+    </div>
+
+    <form class="chat-input-area" id="chatForm">
+      <input type="text" id="chatInput" placeholder="输入你的问题，例如：推荐200元以内的红色连衣裙" autocomplete="off">
+      <button type="submit" id="sendBtn">发送</button>
+    </form>
+  </div>
+
+  <script>
+    const chatMessages = document.getElementById('chatMessages');
+    const chatForm = document.getElementById('chatForm');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const ROUTE_NAMES = { products: '导购', chitchat: '闲聊' };
+
+    // 会话隔离：首次访问生成一个 UUID 存在 localStorage，每次请求带回
+    let SESSION_ID = localStorage.getItem('shop_guide_session') || crypto.randomUUID();
+    localStorage.setItem('shop_guide_session', SESSION_ID);
+
+    function appendMessage(role, text, routeType) {
+      const msg = document.createElement('div');
+      msg.className = `msg ${role}`;
+
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.textContent = role === 'bot' ? '导' : '我';
+
+      const content = document.createElement('div');
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.textContent = text;
+      content.appendChild(bubble);
+
+      if (role === 'bot' && routeType) {
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+        const tag = document.createElement('span');
+        tag.className = 'route-tag';
+        tag.textContent = ROUTE_NAMES[routeType] || routeType;
+        meta.appendChild(tag);
+        content.appendChild(meta);
+      }
+
+      msg.appendChild(avatar);
+      msg.appendChild(content);
+      chatMessages.appendChild(msg);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      return msg;
+    }
+
+    async function sendMessage(text) {
+      appendMessage('user', text);
+      sendBtn.disabled = true;
+      const loadingMsg = appendMessage('bot', '正在思考...');
+      loadingMsg.querySelector('.bubble').classList.add('typing');
+
+      try {
+        const resp = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text, session_id: SESSION_ID }),
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        // 后端返回的 session_id（可能是首次生成的）同步到前端
+        if (data.session_id) {
+          SESSION_ID = data.session_id;
+          localStorage.setItem('shop_guide_session', SESSION_ID);
+        }
+        loadingMsg.remove();
+        appendMessage('bot', data.response, data.type);
+      } catch (err) {
+        loadingMsg.remove();
+        appendMessage('bot', '服务暂时出错了，请稍后再试。');
+      } finally {
+        sendBtn.disabled = false;
+        chatInput.focus();
+      }
+    }
+
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = '';
+      sendMessage(text);
+    });
+
+    document.querySelectorAll('.quick-questions button').forEach((btn) => {
+      btn.addEventListener('click', () => sendMessage(btn.dataset.q));
+    });
+  </script>
+</body>
+</html>

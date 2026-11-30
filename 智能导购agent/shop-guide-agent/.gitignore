@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+.env
+.DS_Store
+data/products.db
+data/datastore/
+data/chat_sessions.db
